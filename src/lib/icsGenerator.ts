@@ -28,7 +28,7 @@ const MONTH_MAP: Record<string, number> = {
 
 function parseDate(dateStr: string, defaultYear: number): Date | null {
   // Parse dates like "7 février" or "14 mars"
-  const match = dateStr.toLowerCase().match(/(\d+)\s+(\w+)/);
+  const match = dateStr.toLowerCase().match(/(\d+)\s+([\p{L}]+)/u);
   if (!match) return null;
 
   const day = parseInt(match[1], 10);
@@ -37,7 +37,13 @@ function parseDate(dateStr: string, defaultYear: number): Date | null {
 
   if (month === undefined) return null;
 
-  return new Date(defaultYear, month, day);
+  let date = new Date(defaultYear, month, day);
+  // Schedules often span a year boundary (e.g. sent in December for January):
+  // a date more than ~6 months in the past belongs to next year.
+  const sixMonthsAgo = new Date();
+  sixMonthsAgo.setMonth(sixMonthsAgo.getMonth() - 6);
+  if (date < sixMonthsAgo) date = new Date(defaultYear + 1, month, day);
+  return date;
 }
 
 function formatICSDate(date: Date): string {
@@ -102,7 +108,7 @@ export function generateICS(memberName: string, tasks: CalendarEvent[]): string 
 
       return `BEGIN:VEVENT
 UID:${generateUID()}
-DTSTAMP:${formatICSDate(new Date())}T000000Z
+DTSTAMP:${new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')}
 DTSTART;VALUE=DATE:${dateStr}
 DTEND;VALUE=DATE:${nextDayStr}
 SUMMARY:${escapeICSText(`Ménage: ${task.task}`)}
@@ -121,7 +127,8 @@ CALSCALE:GREGORIAN
 METHOD:PUBLISH
 X-WR-CALNAME:Horaire de ménage - ${memberName}
 ${events}
-END:VCALENDAR`;
+END:VCALENDAR
+`.replace(/\r?\n/g, '\r\n');
 }
 
 export function generateICSDataUrl(memberName: string, tasks: CalendarEvent[]): string {
